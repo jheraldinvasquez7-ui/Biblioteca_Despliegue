@@ -50,6 +50,12 @@ Proyecto del Taller 2 construido sobre la API de biblioteca del Taller 1. Incluy
 
 En desarrollo, la documentacion queda en <http://127.0.0.1:8000/docs>. La API esta bajo `/api/v1`; salud: `/api/v1/health`.
 
+## Portadas de libros
+
+Configure `CLOUDINARY_URL` en el entorno de la aplicacion para habilitar la carga de portadas. En Render, copie la variable de entorno de Cloudinary directamente en la configuracion del servicio; no la agregue al repositorio. La ruta `PUT /api/v1/libros/{id}/portada` recibe un archivo de formulario llamado `archivo`, permite JPG, PNG y WebP de hasta 5 MB, y requiere un usuario bibliotecario o administrador. La URL resultante se guarda en PostgreSQL como `portada_url`.
+
+Antes de iniciar la aplicacion despues de actualizar, aplique las migraciones con `alembic upgrade head`.
+
 ## Migraciones
 
 Cada cambio de esquema debe agregarse en una migracion Alembic nueva, revisarse y aplicarse con `alembic upgrade head`. Para comprobar una migracion de forma reversible en una base vacia: `alembic downgrade base` y despues `alembic upgrade head`. Nunca se usa `Base.metadata.create_all` desde la aplicacion.

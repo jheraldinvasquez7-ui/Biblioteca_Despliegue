@@ -12,6 +12,8 @@ class Libro(Base):
     anio_publicacion: Mapped[int] = mapped_column(Integer, nullable=False)
     ejemplares: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     autor_id: Mapped[int] = mapped_column(ForeignKey("autores.id"), nullable=False)
+    portada_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    portada_public_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     autor: Mapped["Autor"] = relationship(back_populates="libros")
     categorias: Mapped[list["Categoria"]] = relationship(secondary=libro_categoria, back_populates="libros")

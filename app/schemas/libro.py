@@ -46,6 +46,7 @@ class LibroUpdate(BaseModel):
 class LibroResponse(LibroBase):
     id: int
     disponibles: int
+    portada_url: Optional[str] = None
     autor: AutorResponse
     categorias: List[CategoriaResponse] = Field(default_factory=list)
     model_config = ConfigDict(from_attributes=True)

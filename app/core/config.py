@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(default_factory=list)
     environment: Literal["dev", "test", "prod"] = "dev"
     test_database_url: str | None = None
+    cloudinary_url: SecretStr | None = None
 
     @model_validator(mode="after")
     def validate_production_cors(self):
