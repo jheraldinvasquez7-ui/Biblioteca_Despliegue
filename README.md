@@ -1,0 +1,105 @@
+# API segura de biblioteca
+
+Proyecto del Taller 2 construido sobre la API de biblioteca del Taller 1. Incluye autenticacion JWT, Argon2, roles, proteccion de prestamos por propiedad, rate limiting y migraciones Alembic.
+
+## Requisitos
+
+- Python 3.12 o superior
+- Docker Desktop con el motor iniciado, o PostgreSQL 17
+
+## Instalacion local
+
+1. Cree un entorno virtual e instale las dependencias:
+
+   ```powershell
+   python -m venv .venv
+   .venv\Scripts\Activate.ps1
+   pip install -r requirements-dev.txt
+   ```
+
+2. Copie `.env.example` a `.env` y genere una clave secreta:
+
+   ```powershell
+   Copy-Item .env.example .env
+   python -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+
+   Pegue el valor generado en `SECRET_KEY`. No lo publique ni lo agregue al repositorio.
+
+3. Inicie la base de datos local separada del PostgreSQL anterior:
+
+   ```powershell
+   docker compose up -d db
+   ```
+
+   El contenedor publica PostgreSQL en `localhost:5433` y usa la base `biblioteca_taller2`.
+
+4. Aplique las migraciones y cree el administrador inicial:
+
+   ```powershell
+   alembic upgrade head
+   python -m app.scripts.crear_admin
+   ```
+
+5. Inicie el servidor:
+
+   ```powershell
+   $env:PYTHONIOENCODING = "utf-8"
+   fastapi dev app/main.py --no-reload
+   ```
+
+En desarrollo, la documentacion queda en <http://127.0.0.1:8000/docs>. La API esta bajo `/api/v1`; salud: `/api/v1/health`.
+
+## Migraciones
+
+Cada cambio de esquema debe agregarse en una migracion Alembic nueva, revisarse y aplicarse con `alembic upgrade head`. Para comprobar una migracion de forma reversible en una base vacia: `alembic downgrade base` y despues `alembic upgrade head`. Nunca se usa `Base.metadata.create_all` desde la aplicacion.
+
+Historial actual:
+
+1. `0001_estado_inicial`: tablas de biblioteca del Taller 1.
+2. `0002_multa_pagada`: estado de pago de multas y migracion de datos.
+3. `0003_usuarios`: usuarios, roles y vinculo opcional con socio.
+4. `0004_refresh_tokens`: tokens revocables.
+5. `0005_auditoria_prestamos`: usuario que registro cada prestamo.
+
+## Pruebas
+
+Configure `TEST_DATABASE_URL` con una base desechable cuyo nombre termine en `_test`, por ejemplo `biblioteca_taller2_test`. Las pruebas aplican migraciones y limpian esa base. No use una base con datos reales.
+
+```powershell
+pytest --cov=app --cov-report=term-missing
+```
+
+## Seguridad y roles
+
+- `socio`: catalogo publico; perfil, prestamos y multas propios.
+- `bibliotecario`: gestion de catalogo y socios, prestamos, devoluciones, pagos y reportes.
+- `admin`: permisos del bibliotecario, borrado de recursos y gestion de usuarios/roles.
+- Registro y login son publicos. Las contrasenas se guardan con Argon2; los JWT duran 15 minutos y los refresh tokens rotan y pueden revocarse.
+- Un socio que consulta un prestamo ajeno recibe 404. Los endpoints privados responden 401 con `WWW-Authenticate: Bearer` cuando falta o no sirve el token.
+
+## Conceptos del taller
+
+- **401 y 403:** 401 indica que falta una identidad valida; 403 indica que la identidad existe pero no tiene permiso.
+- **Hash y salt:** Argon2 es deliberadamente costoso en CPU y memoria para dificultar ataques de fuerza bruta. La libreria genera una sal aleatoria por hash. MD5, SHA-1 y SHA-256 son demasiado rapidos para almacenar contrasenas.
+- **JWT:** tiene encabezado, contenido (claims) y firma. La firma comprueba integridad, pero el contenido no se cifra y no debe incluir secretos. `exp` marca la expiracion.
+- **Access/refresh:** el access token dura minutos para limitar el impacto de un robo; el refresh dura mas y se guarda por `jti` para revocarlo. Al renovarlo, el anterior se invalida y se entrega uno nuevo.
+- **OAuth2 Password Flow:** `OAuth2PasswordRequestForm` recibe el formulario con `username` (aqui el email) y `password`; `OAuth2PasswordBearer` extrae el Bearer token de las rutas protegidas.
+- **Migraciones:** `upgrade` aplica versiones y `downgrade` las revierte. Autogenerate compara metadatos y esquema, pero no genera de forma fiable transformaciones de datos, algunas restricciones ni reglas de negocio; por eso cada revision se revisa.
+- **Rate limiting:** limita intentos automatizados de adivinar contrasenas y sobrecargar el registro.
+- **CORS:** los navegadores bloquean llamadas entre origenes por defecto; `CORS_ORIGINS` enumera los frontends permitidos y no acepta `*` en produccion.
+
+## Rutas principales
+
+| Rutas | Acceso |
+| --- | --- |
+| `POST /api/v1/auth/registro`, `POST /auth/login`, `POST /auth/refresh`, `GET /health` | Publico |
+| `GET /api/v1/libros`, `/autores`, `/categorias` | Publico |
+| Escrituras de libros/autores/categorias | Bibliotecario o admin; borrado solo admin |
+| `/api/v1/auth/me`, `/api/v1/socios/me*` | Usuario autenticado; socio limitado a su perfil |
+| `/api/v1/socios` | Bibliotecario o admin; perfil individual propio por rutas `/me` |
+| `/api/v1/prestamos` | Socio solo propios; bibliotecario/admin todos y operaciones |
+| `/api/v1/reportes/*` | Bibliotecario o admin |
+| `/api/v1/usuarios*` | Admin |
+
+Los listados usan `{ "items": [], "total": 0, "skip": 0, "limit": 10 }`. El taller recibido desarrolla seis fases aunque su introduccion menciona ocho; los requisitos y entregables enumerados en ese documento se describen aqui.
