@@ -57,6 +57,13 @@ def test_roles_propiedad_multas_y_pagos(client, db):
     assert self_service.status_code == 201, self_service.text
     assert self_service.json()["socio_id"] == luis.id
     assert self_service.json()["registrado_por_id"] is None
+    assert self_service.json()["fecha_limite"] == (date.today() + timedelta(days=7)).isoformat()
+    fines = client.get(
+        "/api/v1/socios/me/multas",
+        headers=bearer(login(client, "luis@example.com", "LuisPass123")),
+    )
+    assert fines.status_code == 200
+    assert fines.json() == {"items": [], "total_adeudado": 0}
     assert client.post("/api/v1/socios/me/prestamos", headers=bearer(ana_token),
                        json={"libro_id": self_service_book_id}).status_code == 422
     assert client.post("/api/v1/prestamos", headers=bearer(ana_token),
@@ -107,6 +114,7 @@ def test_catalogo_reportes_socios_y_gestion_admin(client, db):
     assert client.get("/api/v1/libros/").json()["total"] == 1
     assert client.get(f"/api/v1/libros/{book_id}").status_code == 200
     assert client.get(f"/api/v1/autores/{author.json()['id']}/libros").json()["total"] == 1
+    assert client.get("/api/v1/reportes/autores", headers=bearer(admin_token)).status_code == 200
     assert client.patch(f"/api/v1/libros/{book_id}", headers=bearer(staff_token), json={"titulo": "Libro Editado"}).status_code == 200
     assert client.delete(f"/api/v1/libros/{book_id}", headers=bearer(staff_token)).status_code == 403
     assert client.delete(f"/api/v1/libros/{book_id}", headers=bearer(admin_token)).status_code == 204

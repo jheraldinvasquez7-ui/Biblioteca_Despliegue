@@ -65,7 +65,7 @@ function formatDate(value) {
         <article class="member-stat"><span class="member-stat-icon reading"><BookOpen :size="20" /></span><div><strong>{{ activeLoans.length }}</strong><span>En lectura</span></div></article>
         <article class="member-stat"><span class="member-stat-icon overdue"><TriangleAlert :size="20" /></span><div><strong>{{ overdueLoans.length }}</strong><span>Por devolver</span></div></article>
         <article class="member-stat"><span class="member-stat-icon returned"><CheckCircle2 :size="20" /></span><div><strong>{{ returnedLoans.length }}</strong><span>Devoluciones</span></div></article>
-        <article class="member-stat"><span class="member-stat-icon fine"><CalendarDays :size="20" /></span><div><strong>{{ money(fines?.total_adeudado) }}</strong><span>Saldo pendiente</span></div></article>
+        <article class="member-stat"><span class="member-stat-icon fine"><CalendarDays :size="20" /></span><div><strong>{{ fines?.items?.length ? money(fines.total_adeudado) : 'Al día' }}</strong><span>{{ fines?.items?.length ? 'Saldo pendiente' : 'Sin saldo pendiente' }}</span></div></article>
       </section>
 
       <section class="member-section">
@@ -114,7 +114,7 @@ function formatDate(value) {
       <section class="member-fines" :class="{ 'has-fines': fines?.items?.length }">
         <div class="member-fines-icon"><CheckCircle2 v-if="!fines?.items?.length" :size="22" /><TriangleAlert v-else :size="22" /></div>
         <div><h2>{{ fines?.items?.length ? 'Multas pendientes' : 'Todo al día' }}</h2><p>{{ fines?.items?.length ? `${fines.items.length} préstamo(s) con saldo pendiente` : 'No tienes multas pendientes. ¡Gracias por cuidar tus lecturas!' }}</p></div>
-        <strong>{{ money(fines?.total_adeudado) }}</strong>
+        <strong v-if="fines?.items?.length">{{ money(fines.total_adeudado) }}</strong>
       </section>
     </template>
   </main>

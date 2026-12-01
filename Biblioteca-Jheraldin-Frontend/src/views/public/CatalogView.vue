@@ -15,9 +15,17 @@ const loading = ref(true)
 const borrowingId = ref(null)
 const error = ref('')
 const message = ref('')
+const selectedBook = ref(null)
+const selectedDays = ref(14)
+const loanModal = ref(false)
 const activeLoanBookIds = ref(new Set())
 const isMember = computed(() => currentUser.value?.rol === 'socio')
 const categoryNames = computed(() => ['Todas', ...categories.value.map(item => item.nombre)])
+const estimatedDueDate = computed(() => {
+  const dueDate = new Date()
+  dueDate.setDate(dueDate.getDate() + Number(selectedDays.value))
+  return dueDate.toLocaleDateString('es-CO', { dateStyle: 'long' })
+})
 const filtered = computed(() => books.value.filter(book =>
   (book.titulo + ' ' + (book.autor?.nombre || '') + ' ' + book.categorias.map(item => item.nombre).join(' '))
     .toLowerCase().includes(q.value.toLowerCase()) &&
@@ -44,21 +52,36 @@ onMounted(async () => {
   }
 })
 
-async function borrowBook(book) {
+function startBorrow(book) {
   if (!isMember.value) {
-    await router.push({ name: 'acceso', query: { redirect: '/catalogo' } })
+    router.push({ name: 'acceso', query: { redirect: '/catalogo' } })
     return
   }
   if (!book.disponibles || activeLoanBookIds.value.has(book.id)) return
+
+  selectedBook.value = book
+  selectedDays.value = 14
+  error.value = ''
+  loanModal.value = true
+}
+
+async function borrowBook() {
+  const book = selectedBook.value
+  if (!book) return
 
   borrowingId.value = book.id
   error.value = ''
   message.value = ''
   try {
-    const loan = await api.post('/socios/me/prestamos', { libro_id: book.id, dias: 14 })
+    const loan = await api.post('/socios/me/prestamos', {
+      libro_id: book.id,
+      dias: Number(selectedDays.value)
+    })
     activeLoanBookIds.value = new Set([...activeLoanBookIds.value, book.id])
-    await loadBooks()
     message.value = `¡Préstamo registrado! Devuelve "${book.titulo}" antes del ${loan.fecha_limite}.`
+    loanModal.value = false
+    selectedBook.value = null
+    await loadBooks()
   } catch (requestError) {
     error.value = requestError.message
   } finally {
@@ -90,9 +113,9 @@ async function borrowBook(book) {
                 v-if="isMember"
                 class="btn btn-primary catalog-borrow-button"
                 :disabled="!selectedBook.disponibles || activeLoanBookIds.has(selectedBook.id) || borrowingId === selectedBook.id"
-                @click="borrowBook(selectedBook)"
+                @click="startBorrow(selectedBook)"
               >
-                {{ borrowingId === selectedBook.id ? 'Registrando...' : activeLoanBookIds.has(selectedBook.id) ? 'Ya está en Mis libros' : selectedBook.disponibles ? 'Prestar este libro' : 'No disponible' }}
+                {{ activeLoanBookIds.has(selectedBook.id) ? 'Ya está en Mis libros' : selectedBook.disponibles ? 'Prestar este libro' : 'No disponible' }}
               </button>
               <RouterLink v-else-if="!currentUser" class="catalog-login-link" :to="{ name: 'acceso', query: { redirect: '/catalogo' } }">
                 Inicia sesión para prestar
@@ -103,5 +126,30 @@ async function borrowBook(book) {
         <div v-if="!filtered.length" class="empty-state"><h3>No encontramos resultados</h3><p>Prueba con otro título, autor o categoría.</p></div>
       </template>
     </section>
+    <div v-if="loanModal && selectedBook" class="modal-backdrop" @click.self="!borrowingId && (loanModal = false)">
+      <section class="form-modal" role="dialog" aria-modal="true" aria-labelledby="loan-modal-title">
+        <button class="modal-close" type="button" aria-label="Cerrar" :disabled="Boolean(borrowingId)" @click="loanModal = false">×</button>
+        <h2 id="loan-modal-title">Confirmar préstamo</h2>
+        <p>Vas a solicitar <strong>{{ selectedBook.titulo }}</strong>.</p>
+        <form class="book-form" @submit.prevent="borrowBook">
+          <div class="field-wide">
+            <label for="loan-days">Duración del préstamo</label>
+            <select id="loan-days" v-model.number="selectedDays">
+              <option :value="7">7 días</option>
+              <option :value="14">14 días</option>
+              <option :value="21">21 días</option>
+              <option :value="30">30 días</option>
+            </select>
+          </div>
+          <p class="field-wide">Fecha estimada de devolución: <strong>{{ estimatedDueDate }}</strong></p>
+          <div class="field-wide modal-actions">
+            <button type="button" class="btn btn-outline" :disabled="Boolean(borrowingId)" @click="loanModal = false">Cancelar</button>
+            <button class="btn btn-primary" :disabled="Boolean(borrowingId)">
+              {{ borrowingId ? 'Registrando...' : 'Confirmar préstamo' }}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
   </main>
 </template>
