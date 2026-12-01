@@ -67,6 +67,21 @@ Historial actual:
 3. `0003_usuarios`: usuarios, roles y vinculo opcional con socio.
 4. `0004_refresh_tokens`: tokens revocables.
 5. `0005_auditoria_prestamos`: usuario que registro cada prestamo.
+6. `0006_portadas_libros`: metadatos de portadas.
+7. `0007_categorias_iniciales`: agrega 15 categorias iniciales sin duplicar las existentes.
+8. `0008_descripcion_libros`: agrega una descripcion opcional para cada libro.
+
+La revision `0007_categorias_iniciales` agrega 15 categorias sin duplicar las existentes al actualizar el esquema. Para que aparezcan en Render, ejecute `alembic upgrade head` desde la carpeta del backend despues de configurar de forma segura su `DATABASE_URL`, o configure ese comando como predespliegue del servicio. La migracion es idempotente y su downgrade conserva las categorias para no borrar datos que ya puedan estar en uso.
+
+Para cargar en una base vacia un catalogo inicial con 25 clasicos, autores, descripciones originales en espanol, categorias y portadas enlazadas desde Open Library, ejecute despues de `alembic upgrade head`:
+
+```powershell
+python -m app.scripts.cargar_catalogo_demo
+```
+
+El script no agrega datos si ya hay libros en la base, y se puede volver a ejecutar sin duplicar el catalogo. Las portadas se sirven desde Open Library; no se suben a Cloudinary.
+
+Para transferir automaticamente a Cloudinary las portadas externas existentes, configure `CLOUDINARY_URL` en Environment del servicio backend de Render y despliegue los cambios. Al abrir **Gestión de libros** con una cuenta administradora, el frontend detecta las portadas de Open Library pendientes, las importa una por una y actualiza cada registro en PostgreSQL. La ruta de importacion solo admite portadas HTTPS del host de Open Library, requiere rol admin y guarda la URL segura y el identificador de Cloudinary. No hace falta usar la Shell de Render ni la consola local.
 
 ## Pruebas
 
@@ -78,7 +93,7 @@ pytest --cov=app --cov-report=term-missing
 
 ## Seguridad y roles
 
-- `socio`: catalogo publico; perfil, prestamos y multas propios.
+- `socio`: catalogo publico; puede registrar prestamos propios desde el catalogo y consultar sus prestamos e historial de devoluciones.
 - `bibliotecario`: gestion de catalogo y socios, prestamos, devoluciones, pagos y reportes.
 - `admin`: permisos del bibliotecario, borrado de recursos y gestion de usuarios/roles.
 - Registro y login son publicos. Las contrasenas se guardan con Argon2; los JWT duran 15 minutos y los refresh tokens rotan y pueden revocarse.
@@ -104,6 +119,7 @@ pytest --cov=app --cov-report=term-missing
 | Escrituras de libros/autores/categorias | Bibliotecario o admin; borrado solo admin |
 | `/api/v1/auth/me`, `/api/v1/socios/me*` | Usuario autenticado; socio limitado a su perfil |
 | `/api/v1/socios` | Bibliotecario o admin; perfil individual propio por rutas `/me` |
+| `POST /api/v1/socios/me/prestamos` | Socio autenticado; registra un prestamo propio y aplica las reglas de multas, atrasos, disponibilidad y maximo de prestamos |
 | `/api/v1/prestamos` | Socio solo propios; bibliotecario/admin todos y operaciones |
 | `/api/v1/reportes/*` | Bibliotecario o admin |
 | `/api/v1/usuarios*` | Admin |

@@ -1,4 +1,7 @@
 import base64
+from urllib.error import URLError
+from urllib.parse import urlparse
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import cloudinary
 import cloudinary.uploader
@@ -23,6 +26,61 @@ router = APIRouter(prefix="/libros", tags=["Libros"])
 
 PORTADA_MAX_BYTES = 5 * 1024 * 1024
 PORTADA_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
+OPEN_LIBRARY_COVERS_HOST = "covers.openlibrary.org"
+ARCHIVE_HOST_SUFFIX = ".archive.org"
+
+
+def _host_is_allowed(host: str | None) -> bool:
+    if not host:
+        return False
+    normalized_host = host.lower().rstrip(".")
+    return (
+        normalized_host == OPEN_LIBRARY_COVERS_HOST
+        or normalized_host == "archive.org"
+        or normalized_host.endswith(ARCHIVE_HOST_SUFFIX)
+    )
+
+
+class _SafeCoverRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        destination = urlparse(new_url)
+        if (
+            destination.scheme != "https"
+            or destination.port not in (None, 443)
+            or destination.username is not None
+            or destination.password is not None
+            or not _host_is_allowed(destination.hostname)
+        ):
+            raise HTTPException(status_code=502, detail="La portada redirigio a un origen no permitido")
+        return super().redirect_request(request, response, code, message, headers, new_url)
+
+
+def _download_open_library_cover(url: str) -> tuple[bytes, str]:
+    request = Request(url, headers={"User-Agent": "BibliotecaJheraldin/1.0"})
+    opener = build_opener(_SafeCoverRedirectHandler())
+    try:
+        with opener.open(request, timeout=20) as response:
+            final_url = urlparse(response.geturl())
+            if final_url.scheme != "https" or not _host_is_allowed(final_url.hostname):
+                raise HTTPException(status_code=502, detail="La portada redirigio a un origen no permitido")
+
+            content_type = response.headers.get_content_type()
+            if content_type not in PORTADA_CONTENT_TYPES:
+                raise HTTPException(status_code=415, detail="La URL no devolvio una portada JPG, PNG o WebP")
+
+            content_length = response.headers.get("Content-Length")
+            if content_length and int(content_length) > PORTADA_MAX_BYTES:
+                raise HTTPException(status_code=413, detail="La portada no puede superar 5 MB")
+            content = response.read(PORTADA_MAX_BYTES + 1)
+            if len(content) > PORTADA_MAX_BYTES:
+                raise HTTPException(status_code=413, detail="La portada no puede superar 5 MB")
+            if not content:
+                raise HTTPException(status_code=400, detail="La portada descargada esta vacia")
+            return content, content_type
+    except HTTPException:
+        raise
+    except (URLError, TimeoutError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="No se pudo descargar la portada de Open Library") from exc
 
 
 @router.put("/{id}/portada", response_model=LibroResponse)
@@ -67,6 +125,58 @@ async def subir_portada(
     libro.portada_public_id = resultado["public_id"]
     db.commit()
     return libro_controller.get_libro_by_id(db, id)
+
+
+@router.post("/{id}/portada/cloudinary", response_model=LibroResponse)
+def importar_portada_cloudinary(id: int, admin: Admin, db: Session = Depends(get_db)):
+    libro = db.get(Libro, id)
+    if libro is None:
+        raise NoEncontrado("Libro no encontrado")
+
+    cloudinary_url = get_settings().cloudinary_url
+    if cloudinary_url is None:
+        raise HTTPException(status_code=503, detail="Cloudinary no esta configurado en el backend")
+
+    portada_origen = urlparse(libro.portada_url or "")
+    if (
+        portada_origen.scheme != "https"
+        or portada_origen.hostname != OPEN_LIBRARY_COVERS_HOST
+        or portada_origen.port not in (None, 443)
+        or portada_origen.username is not None
+        or portada_origen.password is not None
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="El libro no tiene una portada externa de Open Library pendiente de importar",
+        )
+
+    contenido, content_type = _download_open_library_cover(libro.portada_url)
+    cloudinary.config(url=cloudinary_url.get_secret_value(), secure=True)
+    try:
+        data_uri = f"data:{content_type};base64,{base64.b64encode(contenido).decode('ascii')}"
+        resultado = cloudinary.uploader.upload(
+            data_uri,
+            folder="biblioteca/portadas",
+            public_id=f"libro_{id}",
+            overwrite=True,
+            invalidate=True,
+            resource_type="image",
+            allowed_formats=["jpg", "jpeg", "png", "webp"],
+        )
+    except cloudinary.exceptions.Error as exc:
+        raise HTTPException(status_code=502, detail="No se pudo importar la portada a Cloudinary") from exc
+
+    secure_url = resultado.get("secure_url")
+    public_id = resultado.get("public_id")
+    secure_host = (urlparse(secure_url or "").hostname or "").lower()
+    if not secure_url or not public_id or not secure_host.endswith(".cloudinary.com"):
+        raise HTTPException(status_code=502, detail="Cloudinary no devolvio una portada valida")
+
+    libro.portada_url = secure_url
+    libro.portada_public_id = public_id
+    db.commit()
+    return libro_controller.get_libro_by_id(db, id)
+
 
 @router.get("/", response_model=Pagina[LibroResponse])
 def listar_libros(

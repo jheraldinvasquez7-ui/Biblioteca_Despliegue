@@ -8,10 +8,11 @@ from app.controllers import socio as socio_controller
 from app.controllers import prestamo as prestamo_controller
 from app.core.dependencies import Admin, CurrentUser, SessionDep, Staff
 from app.core.exceptions import Prohibido
+from app.models.usuario import RolUsuario
 from app.models.prestamo import Prestamo
 from app.models.socio import Socio
 from app.schemas.pagina import Pagina
-from app.schemas.prestamo import PrestamoResponse
+from app.schemas.prestamo import PrestamoCreate, PrestamoResponse, PrestamoSocioCreate
 from app.schemas.socio import (MultasSocioResponse, SocioActualizarPropio,
                                SocioCreate, SocioResponse, SocioUpdate)
 
@@ -50,6 +51,20 @@ def mis_prestamos(usuario: CurrentUser, db: SessionDep, estado: Optional[str] = 
     elif estado == "devuelto": query = query.where(Prestamo.fecha_devolucion.is_not(None))
     total = db.scalar(query) or 0
     return {"items": items, "total": total, "skip": skip, "limit": limit}
+
+
+@router.post("/me/prestamos", response_model=PrestamoResponse, status_code=status.HTTP_201_CREATED)
+def crear_mi_prestamo(datos: PrestamoSocioCreate, usuario: CurrentUser, db: SessionDep):
+    if usuario.rol != RolUsuario.socio:
+        raise Prohibido("Esta operación está disponible solo para socios")
+    if usuario.socio_id is None:
+        raise Prohibido("El usuario no está vinculado a un socio")
+    prestamo = PrestamoCreate(
+        libro_id=datos.libro_id,
+        socio_id=usuario.socio_id,
+        dias=datos.dias,
+    )
+    return prestamo_controller.create_prestamo(db, prestamo)
 
 
 @router.get("/me/multas", response_model=MultasSocioResponse)

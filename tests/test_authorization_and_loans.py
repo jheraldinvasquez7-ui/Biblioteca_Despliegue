@@ -30,14 +30,18 @@ def test_roles_propiedad_multas_y_pagos(client, db):
                         password_hash=hashear_password("LuisPass123"), rol=RolUsuario.socio, socio=luis)
     book = Libro(titulo="Libro de prueba", isbn="9781111111111", anio_publicacion=2020,
                  ejemplares=3, autor=author, categorias=[category])
+    self_service_book = Libro(titulo="Préstamo desde catálogo", isbn="9781111111112",
+                              anio_publicacion=2021, ejemplares=2, autor=author,
+                              categorias=[category])
     db.add_all([biblio, ana_user, luis_user, book])
+    db.add(self_service_book)
     db.flush()
     overdue = Prestamo(libro=book, socio=ana, fecha_prestamo=date.today()-timedelta(days=20),
                        fecha_limite=date.today()-timedelta(days=13), multa=0)
     luis_loan = Prestamo(libro=book, socio=luis, fecha_prestamo=date.today(),
                          fecha_limite=date.today()+timedelta(days=14), multa=0)
     db.add_all([overdue, luis_loan]); db.commit()
-    ana_loan_id, luis_loan_id, book_id = overdue.id, luis_loan.id, book.id
+    ana_loan_id, luis_loan_id, book_id, self_service_book_id = overdue.id, luis_loan.id, book.id, self_service_book.id
 
     ana_token = login(client, "ana@example.com", "AnaPass123")
     staff_token = login(client, "biblio@example.com")
@@ -45,6 +49,18 @@ def test_roles_propiedad_multas_y_pagos(client, db):
     own = client.get("/api/v1/prestamos?socio_id=" + str(luis.id), headers=bearer(ana_token))
     assert own.status_code == 200 and own.json()["total"] == 1
     assert own.json()["items"][0]["socio_id"] == ana.id
+    self_service = client.post(
+        "/api/v1/socios/me/prestamos",
+        headers=bearer(login(client, "luis@example.com", "LuisPass123")),
+        json={"libro_id": self_service_book_id, "dias": 7},
+    )
+    assert self_service.status_code == 201, self_service.text
+    assert self_service.json()["socio_id"] == luis.id
+    assert self_service.json()["registrado_por_id"] is None
+    assert client.post("/api/v1/socios/me/prestamos", headers=bearer(ana_token),
+                       json={"libro_id": self_service_book_id}).status_code == 422
+    assert client.post("/api/v1/prestamos", headers=bearer(ana_token),
+                       json={"libro_id": self_service_book_id, "socio_id": ana.id}).status_code == 403
     assert client.get(f"/api/v1/prestamos/{luis_loan_id}", headers=bearer(ana_token)).status_code == 404
     assert client.get("/api/v1/reportes/resumen", headers=bearer(ana_token)).status_code == 403
     assert client.get("/api/v1/reportes/resumen", headers=bearer(staff_token)).status_code == 200
@@ -118,4 +134,3 @@ def test_catalogo_reportes_socios_y_gestion_admin(client, db):
     assert client.patch(f"/api/v1/usuarios/{admin.id}/rol", headers=bearer(admin_token), json={"rol": "socio"}).status_code == 422
     assert client.delete(f"/api/v1/autores/{author.json()['id']}", headers=bearer(admin_token)).status_code == 204
     assert client.delete(f"/api/v1/categorias/{category.json()['id']}", headers=bearer(admin_token)).status_code == 204
-

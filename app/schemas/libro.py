@@ -5,6 +5,7 @@ from app.schemas.categoria import CategoriaResponse
 
 class LibroBase(BaseModel):
     titulo: str = Field(..., min_length=1, max_length=150)
+    descripcion: Optional[str] = Field(None, max_length=2000)
     isbn: str = Field(..., pattern=r"^\d{13}$", description="Debe ser exactamente de 13 dígitos")
     anio_publicacion: int = Field(..., ge=1450, le=2026)
     ejemplares: int = Field(..., ge=1, le=50)
@@ -25,6 +26,7 @@ class LibroCreate(LibroBase):
 
 class LibroUpdate(BaseModel):
     titulo: Optional[str] = Field(None, min_length=1, max_length=150)
+    descripcion: Optional[str] = Field(None, max_length=2000)
     isbn: Optional[str] = Field(None, pattern=r"^\d{13}$")
     anio_publicacion: Optional[int] = Field(None, ge=1450, le=2026)
     ejemplares: Optional[int] = Field(None, ge=1, le=50)

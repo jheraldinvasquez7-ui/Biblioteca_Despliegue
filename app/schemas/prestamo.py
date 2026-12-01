@@ -13,6 +13,12 @@ class PrestamoBase(BaseModel):
 class PrestamoCreate(PrestamoBase):
     pass
 
+
+class PrestamoSocioCreate(BaseModel):
+    libro_id: int
+    dias: int = Field(default=14, ge=1, le=30)
+
+
 class DevolucionCreate(BaseModel):
     fecha_devolucion: Optional[date] = None
 

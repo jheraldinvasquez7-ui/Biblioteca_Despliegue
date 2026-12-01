@@ -1,0 +1,1 @@
+<script setup>defineProps({title:String,description:String})</script><template><div class="page-heading"><div><div class="eyebrow">PANEL DE CONTROL</div><h1>{{title}}</h1><p>{{description}}</p></div><slot/></div></template>
